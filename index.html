@@ -3,1061 +3,260 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>3D Print Lab | .STL Submission Portal</title>
-    <!-- Tailwind CSS -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <!-- Google Fonts: Inter & JetBrains Mono -->
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-    <!-- Three.js & Addons (STLLoader & OrbitControls) -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/STLLoader.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    fontFamily: {
-                        sans: ['Inter', 'sans-serif'],
-                        mono: ['JetBrains Mono', 'monospace'],
-                    }
-                }
+    <title>3D STL Model Viewer</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #121212;
+            font-family: system-ui, -apple-system, sans-serif;
+            color: #ffffff;
+        }
+        #canvas-container {
+            width: 100vw;
+            height: 100vh;
+            display: block;
+        }
+        #controls {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(30, 30, 30, 0.85);
+            backdrop-filter: blur(8px);
+            padding: 16px 20px;
+            border-radius: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+            z-index: 10;
+            max-width: 260px;
+        }
+        h1 {
+            margin: 0 0 8px 0;
+            font-size: 1.1rem;
+            font-weight: 600;
+        }
+        p {
+            margin: 0 0 14px 0;
+            font-size: 0.85rem;
+            color: #aaaaaa;
+            line-height: 1.4;
+        }
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        label {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 0.85rem;
+            cursor: pointer;
+        }
+        input[type="color"] {
+            border: none;
+            width: 32px;
+            height: 24px;
+            cursor: pointer;
+            background: none;
+        }
+        button {
+            background: #2b7fff;
+            color: white;
+            border: none;
+            padding: 8px 12px;
+            border-radius: 6px;
+            font-size: 0.85rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        button:hover {
+            background: #1a66db;
+        }
+        #loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 1.1rem;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 12px 24px;
+            border-radius: 8px;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="controls">
+        <h1>3D Model Viewer</h1>
+        <p>Left Click: Rotate<br>Right Click: Pan<br>Scroll: Zoom</p>
+        <div class="control-group">
+            <label>
+                Model Color
+                <input type="color" id="colorPicker" value="#3b82f6">
+            </label>
+            <label>
+                Wireframe
+                <input type="checkbox" id="wireframeToggle">
+            </label>
+            <label>
+                Auto-Rotate
+                <input type="checkbox" id="rotateToggle" checked>
+            </label>
+            <button id="resetBtn">Reset Camera</button>
+        </div>
+    </div>
+
+    <div id="loading">Loading 3D Model...</div>
+    <div id="canvas-container"></div>
+
+    <!-- Import Three.js and Addons via CDN -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
             }
         }
     </script>
-</head>
-<body class="bg-slate-50 text-slate-800 font-sans antialiased min-h-screen flex flex-col">
 
-    <!-- ==================== PASSWORD GATE OVERLAY ==================== -->
-    <div id="auth-gate" class="fixed inset-0 z-50 bg-slate-900/95 backdrop-blur-md flex items-center justify-center p-4 transition-opacity duration-300">
-        <div class="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
-            <div class="bg-indigo-600 p-6 text-white text-center">
-                <div class="w-14 h-14 bg-white/15 rounded-2xl flex items-center justify-center mx-auto mb-3 backdrop-blur-sm border border-white/20">
-                    <!-- 3D Cube Icon -->
-                    <svg class="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"></path>
-                    </svg>
-                </div>
-                <h1 class="text-xl font-bold tracking-tight">3D Design Submission Portal</h1>
-                <p class="text-indigo-100 text-sm mt-1">Enter access password to view or upload .STL files</p>
-            </div>
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 
-            <form id="login-form" class="p-6 space-y-4">
-                <div>
-                    <label for="password-input" class="block text-sm font-semibold text-slate-700 mb-1.5">Portal Password</label>
-                    <div class="relative">
-                        <input 
-                            type="password" 
-                            id="password-input" 
-                            placeholder="Enter password..." 
-                            autocomplete="current-password"
-                            class="w-full px-4 py-3 pr-12 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-slate-900 transition"
-                            required
-                        >
-                        <button 
-                            type="button" 
-                            id="toggle-password" 
-                            aria-label="Toggle password visibility"
-                            class="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-600 rounded-lg transition"
-                        >
-                            <svg id="eye-icon" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path>
-                            </svg>
-                        </button>
-                    </div>
-                    <p id="login-error" class="hidden text-rose-600 text-xs font-medium mt-2 flex items-center gap-1">
-                        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
-                        </svg>
-                        <span>Incorrect password. Please try again.</span>
-                    </p>
-                </div>
+        // ==========================================
+        // TYPE YOUR STL FILE NAME BELOW:
+        const STL_FILE_NAME = 'your_model.stl'; 
+        // ==========================================
 
-                <button 
-                    type="submit" 
-                    class="w-full py-3 px-4 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white font-semibold rounded-xl shadow-md shadow-indigo-600/20 transition flex items-center justify-center gap-2"
-                >
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 11V7a4 4 0 118 0m-4 8v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2z"></path>
-                    </svg>
-                    Unlock Portal
-                </button>
-            </form>
-        </div>
-    </div>
+        const container = document.getElementById('canvas-container');
+        const loadingText = document.getElementById('loading');
 
-    <!-- ==================== NOTIFICATION TOAST ==================== -->
-    <div id="toast-container" class="fixed bottom-5 right-5 z-40 flex flex-col gap-2 pointer-events-none"></div>
+        // Scene setup
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x121212);
 
-    <!-- ==================== CUSTOM CONFIRMATION MODAL ==================== -->
-    <div id="confirm-modal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-        <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl border border-slate-200">
-            <h3 class="text-lg font-bold text-slate-900">Delete .STL File?</h3>
-            <p id="confirm-message" class="text-sm text-slate-600 mt-2">Are you sure you want to remove this 3D model? This action cannot be undone.</p>
-            <div class="mt-6 flex justify-end gap-3">
-                <button id="confirm-cancel" class="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition">Cancel</button>
-                <button id="confirm-ok" class="px-4 py-2 text-sm font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-xl transition">Delete File</button>
-            </div>
-        </div>
-    </div>
+        // Grid helper for depth perception
+        const gridHelper = new THREE.GridHelper(200, 20, 0x333333, 0x222222);
+        scene.add(gridHelper);
 
-    <!-- ==================== MAIN HEADER ==================== -->
-    <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-            <div class="flex items-center gap-3">
-                <div class="w-10 h-10 bg-indigo-600 text-white rounded-xl flex items-center justify-center shadow-sm">
-                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"></path>
-                    </svg>
-                </div>
-                <div>
-                    <h1 class="text-lg font-bold text-slate-900 leading-tight">Akshit's 3D CAD Portal</h1>
-                    <p class="text-xs text-slate-500 hidden sm:block">Teacher Review &amp; .STL Model Download Station</p>
-                </div>
-            </div>
+        // Camera setup
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 2000);
+        camera.position.set(0, 80, 150);
 
-            <div class="flex items-center gap-3">
-                <span class="hidden md:inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
-                    <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
-                    Unlocked Session
-                </span>
-                <button 
-                    id="lock-btn" 
-                    class="inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition"
-                    title="Lock Portal"
-                >
-                    <svg class="w-4 h-4 text-slate-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path>
-                    </svg>
-                    <span>Lock</span>
-                </button>
-            </div>
-        </div>
-    </header>
+        // Renderer setup
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        container.appendChild(renderer.domElement);
 
-    <!-- ==================== MAIN CONTENT ==================== -->
-    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+        // OrbitControls
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+        controls.autoRotate = true;
+        controls.autoRotateSpeed = 2.0;
 
-        <!-- Info Banner -->
-        <div class="bg-indigo-50 border border-indigo-200/80 rounded-2xl p-4 flex items-start gap-3 text-sm text-indigo-950">
-            <svg class="w-5 h-5 text-indigo-600 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
-            </svg>
-            <div class="space-y-1">
-                <p class="font-semibold">How this portal works:</p>
-                <p class="text-indigo-800/90 text-xs sm:text-sm leading-relaxed">
-                    Upload your <code class="font-mono bg-indigo-100 px-1.5 py-0.5 rounded text-indigo-900">.stl</code> model below to inspect it in 3D and make it ready for download. Files are stored safely in this browser's high-capacity local storage (<code class="font-mono text-xs">IndexedDB</code>). <em>Note: If your teacher accesses this from a different computer over the internet, ask to enable cloud sync so uploaded files automatically appear across devices!</em>
-                </p>
-            </div>
-        </div>
+        // Lighting
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+        scene.add(ambientLight);
 
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        const dirLight1 = new THREE.DirectionalLight(0xffffff, 1.2);
+        dirLight1.position.set(100, 200, 100);
+        scene.add(dirLight1);
 
-            <!-- LEFT COLUMN: Upload Form & File List (5 cols on desktop) -->
-            <div class="lg:col-span-5 space-y-6">
+        const dirLight2 = new THREE.DirectionalLight(0xffffff, 0.5);
+        dirLight2.position.set(-100, -100, -100);
+        scene.add(dirLight2);
 
-                <!-- Upload Card -->
-                <section class="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 sm:p-6">
-                    <h2 class="text-base font-bold text-slate-900 flex items-center gap-2 mb-4">
-                        <svg class="w-5 h-5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path>
-                        </svg>
-                        Upload New .STL Design
-                    </h2>
-
-                    <form id="upload-form" class="space-y-4">
-                        <!-- Drag & Drop Area -->
-                        <div 
-                            id="drop-zone" 
-                            class="border-2 border-dashed border-slate-300 hover:border-indigo-500 bg-slate-50/70 hover:bg-indigo-50/40 rounded-xl p-6 text-center cursor-pointer transition group"
-                        >
-                            <input type="file" id="stl-file-input" accept=".stl" class="hidden">
-                            <div class="w-12 h-12 rounded-xl bg-white border border-slate-200 shadow-2xs flex items-center justify-center mx-auto mb-3 group-hover:scale-105 transition">
-                                <svg class="w-6 h-6 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path>
-                                </svg>
-                            </div>
-                            <p id="drop-zone-title" class="text-sm font-semibold text-slate-800">Click to select or drag &amp; drop .STL file</p>
-                            <p id="drop-zone-subtitle" class="text-xs text-slate-500 mt-1">Supports binary &amp; ASCII .STL 3D meshes</p>
-                        </div>
-
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <div>
-                                <label for="student-name" class="block text-xs font-semibold text-slate-700 mb-1">Student / Designer</label>
-                                <input 
-                                    type="text" 
-                                    id="student-name" 
-                                    value="Akshit" 
-                                    placeholder="e.g., Akshit"
-                                    class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                                    required
-                                >
-                            </div>
-                            <div>
-                                <label for="project-title" class="block text-xs font-semibold text-slate-700 mb-1">Project Title</label>
-                                <input 
-                                    type="text" 
-                                    id="project-title" 
-                                    placeholder="e.g., Gearbox Housing"
-                                    class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                                >
-                            </div>
-                        </div>
-
-                        <div>
-                            <label for="print-notes" class="block text-xs font-semibold text-slate-700 mb-1">Print Settings / Teacher Notes (Optional)</label>
-                            <textarea 
-                                id="print-notes" 
-                                rows="2" 
-                                placeholder="e.g., PLA filament, 20% infill, 0.2mm layer height, supports needed..."
-                                class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
-                            ></textarea>
-                        </div>
-
-                        <button 
-                            type="submit" 
-                            id="upload-submit-btn"
-                            disabled
-                            class="w-full py-2.5 px-4 bg-indigo-600 disabled:bg-slate-300 disabled:cursor-not-allowed hover:bg-indigo-700 text-white text-sm font-semibold rounded-xl shadow-xs transition flex items-center justify-center gap-2"
-                        >
-                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
-                            </svg>
-                            Save &amp; Publish .STL File
-                        </button>
-                    </form>
-                </section>
-
-                <!-- Uploaded Files List -->
-                <section class="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 sm:p-6">
-                    <div class="flex items-center justify-between mb-4">
-                        <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
-                            <svg class="w-5 h-5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path>
-                            </svg>
-                            Submitted Models
-                        </h2>
-                        <span id="file-count-badge" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700">0 files</span>
-                    </div>
-
-                    <div id="files-list" class="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
-                        <!-- Populated via JS -->
-                    </div>
-                </section>
-            </div>
-
-            <!-- RIGHT COLUMN: Interactive 3D Viewer & Download Station (7 cols on desktop) -->
-            <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden flex flex-col">
-                <!-- Viewer Header -->
-                <div class="p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div class="min-w-0">
-                        <div class="flex items-center gap-2">
-                            <span class="px-2 py-0.5 text-[11px] font-mono font-semibold uppercase tracking-wider bg-indigo-100 text-indigo-700 rounded-md">.STL Mesh</span>
-                            <span id="viewer-student-badge" class="text-xs text-slate-500 truncate">By Akshit</span>
-                        </div>
-                        <h2 id="viewer-title" class="text-lg font-bold text-slate-900 truncate mt-1">Select a model to inspect</h2>
-                        <p id="viewer-filename" class="text-xs font-mono text-slate-500 truncate">No file selected</p>
-                    </div>
-
-                    <div class="flex items-center gap-2 shrink-0">
-                        <button 
-                            id="download-btn" 
-                            disabled
-                            class="px-4 py-2.5 bg-emerald-600 disabled:bg-slate-300 disabled:cursor-not-allowed hover:bg-emerald-700 active:bg-emerald-800 text-white text-sm font-semibold rounded-xl shadow-sm shadow-emerald-600/20 transition flex items-center gap-2"
-                        >
-                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
-                            </svg>
-                            Download .STL
-                        </button>
-                    </div>
-                </div>
-
-                <!-- 3D Canvas Wrapper -->
-                <div id="canvas-container" class="relative w-full h-[360px] sm:h-[430px] bg-slate-900 select-none overflow-hidden">
-                    <!-- Three.js injects canvas here -->
-
-                    <!-- Viewer Controls Overlay -->
-                    <div class="absolute top-3 left-3 flex flex-wrap gap-2 z-10">
-                        <button id="reset-camera-btn" class="px-3 py-1.5 bg-slate-800/80 hover:bg-slate-700 text-slate-200 text-xs font-medium rounded-lg backdrop-blur-xs border border-slate-700 transition">
-                            Reset View
-                        </button>
-                        <button id="toggle-wireframe-btn" class="px-3 py-1.5 bg-slate-800/80 hover:bg-slate-700 text-slate-200 text-xs font-medium rounded-lg backdrop-blur-xs border border-slate-700 transition">
-                            Wireframe: Off
-                        </button>
-                        <button id="toggle-spin-btn" class="px-3 py-1.5 bg-slate-800/80 hover:bg-slate-700 text-slate-200 text-xs font-medium rounded-lg backdrop-blur-xs border border-slate-700 transition">
-                            Auto-Rotate: On
-                        </button>
-                    </div>
-
-                    <!-- Helper hint -->
-                    <div class="absolute bottom-3 right-3 px-2.5 py-1 bg-slate-800/75 text-slate-300 text-[11px] rounded-lg backdrop-blur-xs pointer-events-none">
-                        Drag to rotate &bull; Scroll to zoom &bull; Right-click to pan
-                    </div>
-
-                    <!-- Empty / Loading Overlay -->
-                    <div id="viewer-placeholder" class="absolute inset-0 flex flex-col items-center justify-center text-slate-400 p-6 text-center bg-slate-900">
-                        <svg class="w-12 h-12 text-slate-600 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"></path>
-                        </svg>
-                        <p class="text-sm font-medium text-slate-300">No 3D Model Loaded</p>
-                        <p class="text-xs text-slate-500 mt-1">Upload an .stl file or select one from the list</p>
-                    </div>
-                </div>
-
-                <!-- Metadata & Notes Footer -->
-                <div class="p-5 bg-slate-50/70 border-t border-slate-200 space-y-4">
-                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                        <div class="bg-white p-3 rounded-xl border border-slate-200/80">
-                            <p class="text-[11px] font-medium text-slate-500 uppercase">Dimensions (mm)</p>
-                            <p id="meta-dimensions" class="text-xs sm:text-sm font-mono font-semibold text-slate-800 mt-0.5">—</p>
-                        </div>
-                        <div class="bg-white p-3 rounded-xl border border-slate-200/80">
-                            <p class="text-[11px] font-medium text-slate-500 uppercase">File Size</p>
-                            <p id="meta-size" class="text-xs sm:text-sm font-mono font-semibold text-slate-800 mt-0.5">—</p>
-                        </div>
-                        <div class="bg-white p-3 rounded-xl border border-slate-200/80">
-                            <p class="text-[11px] font-medium text-slate-500 uppercase">Triangles</p>
-                            <p id="meta-triangles" class="text-xs sm:text-sm font-mono font-semibold text-slate-800 mt-0.5">—</p>
-                        </div>
-                        <div class="bg-white p-3 rounded-xl border border-slate-200/80">
-                            <p class="text-[11px] font-medium text-slate-500 uppercase">Uploaded</p>
-                            <p id="meta-date" class="text-xs sm:text-sm font-medium text-slate-800 mt-0.5">—</p>
-                        </div>
-                    </div>
-
-                    <div class="bg-white p-3.5 rounded-xl border border-slate-200/80">
-                        <p class="text-xs font-semibold text-slate-700 mb-1">Notes &amp; Print Specifications:</p>
-                        <p id="meta-notes" class="text-sm text-slate-600 italic">No notes provided for this design.</p>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </main>
-
-    <script>
-        // =========================================================================
-        // 1. CONFIGURATION & AUTHENTICATION GATE ("akshit")
-        // =========================================================================
-        const PORTAL_PASSWORD = "akshit";
-        const SESSION_KEY = "stl_portal_unlocked";
-
-        const authGate = document.getElementById("auth-gate");
-        const loginForm = document.getElementById("login-form");
-        const passwordInput = document.getElementById("password-input");
-        const togglePasswordBtn = document.getElementById("toggle-password");
-        const loginError = document.getElementById("login-error");
-        const lockBtn = document.getElementById("lock-btn");
-
-        function unlockPortal() {
-            sessionStorage.setItem(SESSION_KEY, "true");
-            authGate.classList.add("opacity-0", "pointer-events-none");
-            setTimeout(() => {
-                authGate.classList.add("hidden");
-            }, 300);
-            loginError.classList.add("hidden");
-            passwordInput.value = "";
-        }
-
-        function lockPortal() {
-            sessionStorage.removeItem(SESSION_KEY);
-            authGate.classList.remove("hidden");
-            // Force reflow for smooth transition
-            void authGate.offsetWidth;
-            authGate.classList.remove("opacity-0", "pointer-events-none");
-            passwordInput.focus();
-        }
-
-        // Check existing session on load
-        if (sessionStorage.getItem(SESSION_KEY) === "true") {
-            authGate.classList.add("hidden", "opacity-0", "pointer-events-none");
-        }
-
-        loginForm.addEventListener("submit", (e) => {
-            e.preventDefault();
-            if (passwordInput.value === PORTAL_PASSWORD) {
-                unlockPortal();
-                showToast("Portal unlocked! Welcome.", "success");
-            } else {
-                loginError.classList.remove("hidden");
-                passwordInput.classList.add("border-rose-500", "ring-2", "ring-rose-200");
-                passwordInput.focus();
-            }
+        // Material
+        const material = new THREE.MeshStandardMaterial({
+            color: 0x3b82f6,
+            roughness: 0.4,
+            metalness: 0.2
         });
 
-        passwordInput.addEventListener("input", () => {
-            loginError.classList.add("hidden");
-            passwordInput.classList.remove("border-rose-500", "ring-2", "ring-rose-200");
-        });
+        let modelMesh = null;
+        let defaultCamPos = new THREE.Vector3(0, 80, 150);
 
-        togglePasswordBtn.addEventListener("click", () => {
-            const isPassword = passwordInput.type === "password";
-            passwordInput.type = isPassword ? "text" : "password";
-        });
+        // Load STL
+        const loader = new STLLoader();
+        loader.load(
+            STL_FILE_NAME,
+            function (geometry) {
+                loadingText.style.display = 'none';
 
-        lockBtn.addEventListener("click", () => {
-            lockPortal();
-            showToast("Portal locked.", "info");
-        });
-
-        // =========================================================================
-        // 2. UI HELPERS (TOASTS & CUSTOM CONFIRM MODAL)
-        // =========================================================================
-        function showToast(message, type = "info") {
-            const container = document.getElementById("toast-container");
-            const toast = document.createElement("div");
-            const colors = {
-                success: "bg-emerald-600 text-white",
-                error: "bg-rose-600 text-white",
-                info: "bg-slate-800 text-white"
-            };
-            toast.className = `${colors[type] || colors.info} px-4 py-3 rounded-xl shadow-lg text-sm font-medium flex items-center gap-2 pointer-events-auto transition-all duration-300 translate-y-2 opacity-0`;
-            toast.textContent = message;
-            container.appendChild(toast);
-
-            requestAnimationFrame(() => {
-                toast.classList.remove("translate-y-2", "opacity-0");
-            });
-
-            setTimeout(() => {
-                toast.classList.add("opacity-0", "translate-y-2");
-                setTimeout(() => toast.remove(), 300);
-            }, 3200);
-        }
-
-        function askConfirmation(message) {
-            return new Promise((resolve) => {
-                const modal = document.getElementById("confirm-modal");
-                const msgEl = document.getElementById("confirm-message");
-                const cancelBtn = document.getElementById("confirm-cancel");
-                const okBtn = document.getElementById("confirm-ok");
-
-                msgEl.textContent = message;
-                modal.classList.remove("hidden");
-
-                const cleanup = (result) => {
-                    modal.classList.add("hidden");
-                    cancelBtn.removeEventListener("click", onCancel);
-                    okBtn.removeEventListener("click", onOk);
-                    resolve(result);
-                };
-
-                const onCancel = () => cleanup(false);
-                const onOk = () => cleanup(true);
-
-                cancelBtn.addEventListener("click", onCancel);
-                okBtn.addEventListener("click", onOk);
-            });
-        }
-
-        function formatBytes(bytes) {
-            if (bytes === 0) return "0 B";
-            const k = 1024;
-            const sizes = ["B", "KB", "MB", "GB"];
-            const i = Math.floor(Math.log(bytes) / Math.log(k));
-            return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + " " + sizes[i];
-        }
-
-        // =========================================================================
-        // 3. INDEXEDDB STORAGE FOR LARGE .STL BINARY FILES
-        // =========================================================================
-        const DB_NAME = "STLPortalDB";
-        const DB_VERSION = 1;
-        const STORE_NAME = "stl_files";
-        let db = null;
-
-        function openDatabase() {
-            return new Promise((resolve, reject) => {
-                const request = indexedDB.open(DB_NAME, DB_VERSION);
-                request.onupgradeneeded = (e) => {
-                    const database = e.target.result;
-                    if (!database.objectStoreNames.contains(STORE_NAME)) {
-                        database.createObjectStore(STORE_NAME, { keyPath: "id" });
-                    }
-                };
-                request.onsuccess = (e) => {
-                    db = e.target.result;
-                    resolve(db);
-                };
-                request.onerror = (e) => reject(e.target.error);
-            });
-        }
-
-        function getAllModels() {
-            return new Promise((resolve, reject) => {
-                const tx = db.transaction(STORE_NAME, "readonly");
-                const store = tx.objectStore(STORE_NAME);
-                const req = store.getAll();
-                req.onsuccess = () => {
-                    // Sort newest first
-                    const sorted = req.result.sort((a, b) => b.createdAt - a.createdAt);
-                    resolve(sorted);
-                };
-                req.onerror = () => reject(req.error);
-            });
-        }
-
-        function saveModel(record) {
-            return new Promise((resolve, reject) => {
-                const tx = db.transaction(STORE_NAME, "readwrite");
-                const store = tx.objectStore(STORE_NAME);
-                const req = store.put(record);
-                req.onsuccess = () => resolve();
-                req.onerror = () => reject(req.error);
-            });
-        }
-
-        function deleteModelById(id) {
-            return new Promise((resolve, reject) => {
-                const tx = db.transaction(STORE_NAME, "readwrite");
-                const store = tx.objectStore(STORE_NAME);
-                const req = store.delete(id);
-                req.onsuccess = () => resolve();
-                req.onerror = () => reject(req.error);
-            });
-        }
-
-        // Generate a sample ASCII STL (a 20x20x20mm calibration cube) on first visit
-        function createSampleCalibrationCubeBuffer() {
-            const asciiSTL = `solid CalibrationCube_20mm
-facet normal 0 0 -1
-  outer loop
-    vertex 0 0 0
-    vertex 20 20 0
-    vertex 20 0 0
-  endloop
-endfacet
-facet normal 0 0 -1
-  outer loop
-    vertex 0 0 0
-    vertex 0 20 0
-    vertex 20 20 0
-  endloop
-endfacet
-facet normal 0 0 1
-  outer loop
-    vertex 0 0 20
-    vertex 20 0 20
-    vertex 20 20 20
-  endloop
-endfacet
-facet normal 0 0 1
-  outer loop
-    vertex 0 0 20
-    vertex 20 20 20
-    vertex 0 20 20
-  endloop
-endfacet
-facet normal 0 -1 0
-  outer loop
-    vertex 0 0 0
-    vertex 20 0 0
-    vertex 20 0 20
-  endloop
-endfacet
-facet normal 0 -1 0
-  outer loop
-    vertex 0 0 0
-    vertex 20 0 20
-    vertex 0 0 20
-  endloop
-endfacet
-facet normal 0 1 0
-  outer loop
-    vertex 0 20 0
-    vertex 20 20 20
-    vertex 20 20 0
-  endloop
-endfacet
-facet normal 0 1 0
-  outer loop
-    vertex 0 20 0
-    vertex 0 20 20
-    vertex 20 20 20
-  endloop
-endfacet
-facet normal -1 0 0
-  outer loop
-    vertex 0 0 0
-    vertex 0 0 20
-    vertex 0 20 20
-  endloop
-endfacet
-facet normal -1 0 0
-  outer loop
-    vertex 0 0 0
-    vertex 0 20 20
-    vertex 0 20 0
-  endloop
-endfacet
-facet normal 1 0 0
-  outer loop
-    vertex 20 0 0
-    vertex 20 20 0
-    vertex 20 20 20
-  endloop
-endfacet
-facet normal 1 0 0
-  outer loop
-    vertex 20 0 0
-    vertex 20 20 20
-    vertex 20 0 20
-  endloop
-endfacet
-endsolid CalibrationCube_20mm`;
-            return new TextEncoder().encode(asciiSTL).buffer;
-        }
-
-        // =========================================================================
-        // 4. THREE.JS INTERACTIVE 3D STL VIEWER
-        // =========================================================================
-        let scene, camera, renderer, controls, currentMesh, gridHelper;
-        let isWireframe = false;
-        let autoRotate = true;
-
-        function initThreeViewer() {
-            const container = document.getElementById("canvas-container");
-
-            scene = new THREE.Scene();
-            scene.background = new THREE.Color(0x0f172a); // slate-900
-
-            camera = new THREE.PerspectiveCamera(
-                45,
-                container.clientWidth / container.clientHeight,
-                0.1,
-                5000
-            );
-            camera.position.set(60, 50, 60);
-
-            renderer = new THREE.WebGLRenderer({ antialias: true });
-            renderer.setSize(container.clientWidth, container.clientHeight);
-            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-            container.appendChild(renderer.domElement);
-
-            // OrbitControls
-            controls = new THREE.OrbitControls(camera, renderer.domElement);
-            controls.enableDamping = true;
-            controls.dampingFactor = 0.06;
-            controls.autoRotate = autoRotate;
-            controls.autoRotateSpeed = 1.8;
-
-            // Studio Lighting
-            const ambientLight = new THREE.AmbientLight(0xffffff, 0.55);
-            scene.add(ambientLight);
-
-            const keyLight = new THREE.DirectionalLight(0xffffff, 0.85);
-            keyLight.position.set(100, 150, 100);
-            scene.add(keyLight);
-
-            const fillLight = new THREE.DirectionalLight(0x818cf8, 0.45);
-            fillLight.position.set(-100, -50, -100);
-            scene.add(fillLight);
-
-            // Build plate grid
-            gridHelper = new THREE.GridHelper(120, 24, 0x334155, 0x1e293b);
-            scene.add(gridHelper);
-
-            // Responsive Resize Handling
-            window.addEventListener("resize", () => {
-                if (!container) return;
-                camera.aspect = container.clientWidth / container.clientHeight;
-                camera.updateProjectionMatrix();
-                renderer.setSize(container.clientWidth, container.clientHeight);
-            });
-
-            // Animation Loop
-            function animate() {
-                requestAnimationFrame(animate);
-                controls.update();
-                renderer.render(scene, camera);
-            }
-            animate();
-        }
-
-        function renderSTLBuffer(arrayBuffer) {
-            const placeholder = document.getElementById("viewer-placeholder");
-            try {
-                const loader = new THREE.STLLoader();
-                const geometry = loader.parse(arrayBuffer);
-
-                // Remove previous mesh if any
-                if (currentMesh) {
-                    scene.remove(currentMesh);
-                    currentMesh.geometry.dispose();
-                    currentMesh.material.dispose();
-                }
-
-                // Compute normals & bounding box
-                geometry.computeVertexNormals();
+                // Center geometry and place on top of grid
                 geometry.computeBoundingBox();
-
-                const bbox = geometry.boundingBox;
-                const size = new THREE.Vector3();
-                bbox.getSize(size);
-
-                // Center horizontally, sit flat on Y = 0 build plate
                 const center = new THREE.Vector3();
-                bbox.getCenter(center);
-                geometry.translate(-center.x, -bbox.min.y, -center.z);
+                geometry.boundingBox.getCenter(center);
+                geometry.translate(-center.x, -center.y, -center.z);
 
-                const material = new THREE.MeshStandardMaterial({
-                    color: 0x6366f1, // indigo-500
-                    roughness: 0.35,
-                    metalness: 0.15,
-                    wireframe: isWireframe
-                });
+                // Rotate if needed (STL files often use Z-up instead of Y-up)
+                geometry.rotateX(-Math.PI / 2);
 
-                currentMesh = new THREE.Mesh(geometry, material);
-                scene.add(currentMesh);
+                // Recompute bounding box after rotation to sit on grid
+                geometry.computeBoundingBox();
+                const minY = geometry.boundingBox.min.y;
+                geometry.translate(0, -minY, 0);
 
-                // Adjust camera distance smoothly to fit model
-                const maxDim = Math.max(size.x, size.y, size.z) || 20;
-                const dist = maxDim * 2.1;
-                camera.position.set(dist, dist * 0.85, dist);
+                modelMesh = new THREE.Mesh(geometry, material);
+                scene.add(modelMesh);
+
+                // Auto-fit camera to model size
+                const size = new THREE.Vector3();
+                geometry.boundingBox.getSize(size);
+                const maxDim = Math.max(size.x, size.y, size.z);
+                const fitDistance = maxDim * 1.8;
+
+                defaultCamPos.set(fitDistance * 0.7, fitDistance * 0.6, fitDistance);
+                camera.position.copy(defaultCamPos);
                 controls.target.set(0, size.y / 2, 0);
                 controls.update();
-
-                placeholder.classList.add("hidden");
-
-                return {
-                    dimensions: `${size.x.toFixed(1)} × ${size.y.toFixed(1)} × ${size.z.toFixed(1)}`,
-                    triangles: Math.round(geometry.attributes.position.count / 3)
-                };
-            } catch (err) {
-                console.error("STL Parse Error:", err);
-                showToast("Could not parse .STL geometry. File may be corrupted.", "error");
-                return null;
+            },
+            undefined,
+            function (error) {
+                console.error(error);
+                loadingText.innerText = `Error: Could not load "${STL_FILE_NAME}". Make sure you run this on a local server or web host.`;
+                loadingText.style.color = '#ff6b6b';
             }
-        }
+        );
 
-        // Viewer Toolbar Buttons
-        document.getElementById("reset-camera-btn").addEventListener("click", () => {
-            if (!currentMesh) return;
-            currentMesh.geometry.computeBoundingBox();
-            const size = new THREE.Vector3();
-            currentMesh.geometry.boundingBox.getSize(size);
-            const maxDim = Math.max(size.x, size.y, size.z) || 20;
-            const dist = maxDim * 2.1;
-            camera.position.set(dist, dist * 0.85, dist);
-            controls.target.set(0, size.y / 2, 0);
+        // UI Event Listeners
+        document.getElementById('colorPicker').addEventListener('input', (e) => {
+            material.color.set(e.target.value);
+        });
+
+        document.getElementById('wireframeToggle').addEventListener('change', (e) => {
+            material.wireframe = e.target.checked;
+        });
+
+        document.getElementById('rotateToggle').addEventListener('change', (e) => {
+            controls.autoRotate = e.target.checked;
+        });
+
+        document.getElementById('resetBtn').addEventListener('click', () => {
+            camera.position.copy(defaultCamPos);
             controls.update();
         });
 
-        document.getElementById("toggle-wireframe-btn").addEventListener("click", (e) => {
-            isWireframe = !isWireframe;
-            e.target.textContent = `Wireframe: ${isWireframe ? "On" : "Off"}`;
-            if (currentMesh) {
-                currentMesh.material.wireframe = isWireframe;
-            }
+        // Handle Window Resize
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
         });
 
-        document.getElementById("toggle-spin-btn").addEventListener("click", (e) => {
-            autoRotate = !autoRotate;
-            controls.autoRotate = autoRotate;
-            e.target.textContent = `Auto-Rotate: ${autoRotate ? "On" : "Off"}`;
-        });
-
-        // =========================================================================
-        // 5. UPLOAD, LIST RENDERING & DOWNLOAD WORKFLOW
-        // =========================================================================
-        let modelsCache = [];
-        let activeModelId = null;
-        let pendingFile = null;
-
-        const dropZone = document.getElementById("drop-zone");
-        const fileInput = document.getElementById("stl-file-input");
-        const dropZoneTitle = document.getElementById("drop-zone-title");
-        const dropZoneSubtitle = document.getElementById("drop-zone-subtitle");
-        const uploadSubmitBtn = document.getElementById("upload-submit-btn");
-        const uploadForm = document.getElementById("upload-form");
-        const downloadBtn = document.getElementById("download-btn");
-
-        function handleFileSelection(file) {
-            if (!file) return;
-            if (!file.name.toLowerCase().endsWith(".stl")) {
-                showToast("Please select a valid .stl file.", "error");
-                return;
-            }
-            pendingFile = file;
-            dropZoneTitle.textContent = file.name;
-            dropZoneSubtitle.textContent = `Ready to upload (${formatBytes(file.size)})`;
-            dropZone.classList.add("border-indigo-500", "bg-indigo-50/60");
-            uploadSubmitBtn.disabled = false;
-
-            // Auto-fill project title if empty
-            const titleInput = document.getElementById("project-title");
-            if (!titleInput.value.trim()) {
-                titleInput.value = file.name.replace(/\.stl$/i, "").replace(/[_-]+/g, " ");
-            }
+        // Animation Loop
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+            renderer.render(scene, camera);
         }
-
-        dropZone.addEventListener("click", () => fileInput.click());
-
-        fileInput.addEventListener("change", (e) => {
-            handleFileSelection(e.target.files[0]);
-        });
-
-        dropZone.addEventListener("dragover", (e) => {
-            e.preventDefault();
-            dropZone.classList.add("border-indigo-500", "bg-indigo-50");
-        });
-
-        dropZone.addEventListener("dragleave", () => {
-            if (!pendingFile) {
-                dropZone.classList.remove("border-indigo-500", "bg-indigo-50");
-            }
-        });
-
-        dropZone.addEventListener("drop", (e) => {
-            e.preventDefault();
-            const file = e.dataTransfer.files[0];
-            handleFileSelection(file);
-        });
-
-        uploadForm.addEventListener("submit", async (e) => {
-            e.preventDefault();
-            if (!pendingFile) return;
-
-            uploadSubmitBtn.disabled = true;
-            uploadSubmitBtn.textContent = "Saving .STL...";
-
-            try {
-                const arrayBuffer = await pendingFile.arrayBuffer();
-                const studentName = document.getElementById("student-name").value.trim() || "Akshit";
-                const projectTitle = document.getElementById("project-title").value.trim() || pendingFile.name;
-                const notes = document.getElementById("print-notes").value.trim();
-
-                const newRecord = {
-                    id: crypto.randomUUID(),
-                    fileName: pendingFile.name,
-                    title: projectTitle,
-                    studentName: studentName,
-                    notes: notes,
-                    size: pendingFile.size,
-                    createdAt: Date.now(),
-                    buffer: arrayBuffer
-                };
-
-                await saveModel(newRecord);
-                showToast(`"${newRecord.fileName}" uploaded successfully!`, "success");
-
-                // Reset form
-                pendingFile = null;
-                fileInput.value = "";
-                document.getElementById("project-title").value = "";
-                document.getElementById("print-notes").value = "";
-                dropZoneTitle.textContent = "Click to select or drag & drop .STL file";
-                dropZoneSubtitle.textContent = "Supports binary & ASCII .STL 3D meshes";
-                dropZone.classList.remove("border-indigo-500", "bg-indigo-50/60", "bg-indigo-50");
-
-                await refreshModelsList(newRecord.id);
-            } catch (err) {
-                console.error(err);
-                showToast("Failed to save .STL file.", "error");
-            } finally {
-                uploadSubmitBtn.innerHTML = `
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
-                    </svg>
-                    Save &amp; Publish .STL File
-                `;
-                uploadSubmitBtn.disabled = !pendingFile;
-            }
-        });
-
-        function selectModel(model) {
-            activeModelId = model.id;
-
-            // Update Header & Metadata
-            document.getElementById("viewer-student-badge").textContent = `Submitted by ${model.studentName}`;
-            document.getElementById("viewer-title").textContent = model.title;
-            document.getElementById("viewer-filename").textContent = model.fileName;
-            document.getElementById("meta-size").textContent = formatBytes(model.size);
-            document.getElementById("meta-date").textContent = new Date(model.createdAt).toLocaleDateString(undefined, {
-                month: "short",
-                day: "numeric",
-                hour: "2-digit",
-                minute: "2-digit"
-            });
-            document.getElementById("meta-notes").textContent = model.notes || "No notes provided for this design.";
-            downloadBtn.disabled = false;
-
-            // Render in Three.js
-            const stats = renderSTLBuffer(model.buffer);
-            if (stats) {
-                document.getElementById("meta-dimensions").textContent = stats.dimensions;
-                document.getElementById("meta-triangles").textContent = stats.triangles.toLocaleString();
-            } else {
-                document.getElementById("meta-dimensions").textContent = "Unknown";
-                document.getElementById("meta-triangles").textContent = "—";
-            }
-
-            renderSidebarList();
-        }
-
-        function renderSidebarList() {
-            const listEl = document.getElementById("files-list");
-            const badgeEl = document.getElementById("file-count-badge");
-            badgeEl.textContent = `${modelsCache.length} ${modelsCache.length === 1 ? "file" : "files"}`;
-
-            if (modelsCache.length === 0) {
-                listEl.innerHTML = `
-                    <div class="text-center py-8 px-4 border border-dashed border-slate-200 rounded-xl">
-                        <p class="text-sm font-medium text-slate-600">No .STL files uploaded yet</p>
-                        <p class="text-xs text-slate-400 mt-1">Use the upload box above to add your 3D design.</p>
-                    </div>
-                `;
-                return;
-            }
-
-            listEl.innerHTML = "";
-            modelsCache.forEach((item) => {
-                const isSelected = item.id === activeModelId;
-                const card = document.createElement("div");
-                card.className = `p-3.5 rounded-xl border transition cursor-pointer flex items-center justify-between gap-3 ${
-                    isSelected
-                        ? "bg-indigo-50/80 border-indigo-400 shadow-2xs"
-                        : "bg-white hover:bg-slate-50 border-slate-200"
-                }`;
-
-                card.innerHTML = `
-                    <div class="min-w-0 flex-1">
-                        <div class="flex items-center gap-2">
-                            <p class="text-sm font-bold text-slate-900 truncate">${escapeHTML(item.title)}</p>
-                            ${item.isSample ? '<span class="px-1.5 py-0.5 text-[10px] font-semibold bg-amber-100 text-amber-800 rounded">Sample</span>' : ""}
-                        </div>
-                        <p class="text-xs font-mono text-slate-500 truncate mt-0.5">${escapeHTML(item.fileName)} &bull; ${formatBytes(item.size)}</p>
-                        <p class="text-[11px] text-slate-400 mt-1">By ${escapeHTML(item.studentName)}</p>
-                    </div>
-                    <div class="flex items-center gap-1.5 shrink-0">
-                        <button 
-                            type="button"
-                            class="quick-dl-btn p-2 text-emerald-600 hover:bg-emerald-50 rounded-lg transition" 
-                            title="Download .STL"
-                        >
-                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
-                            </svg>
-                        </button>
-                        <button 
-                            type="button"
-                            class="delete-btn p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition" 
-                            title="Delete file"
-                        >
-                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
-                            </svg>
-                        </button>
-                    </div>
-                `;
-
-                card.addEventListener("click", () => selectModel(item));
-
-                card.querySelector(".quick-dl-btn").addEventListener("click", (e) => {
-                    e.stopPropagation();
-                    triggerSTLDownload(item);
-                });
-
-                card.querySelector(".delete-btn").addEventListener("click", async (e) => {
-                    e.stopPropagation();
-                    const confirmed = await askConfirmation(`Delete "${item.fileName}" from the portal?`);
-                    if (confirmed) {
-                        await deleteModelById(item.id);
-                        showToast("File deleted.", "info");
-                        if (activeModelId === item.id) {
-                            activeModelId = null;
-                        }
-                        await refreshModelsList();
-                    }
-                });
-
-                listEl.appendChild(card);
-            });
-        }
-
-        function triggerSTLDownload(model) {
-            if (!model || !model.buffer) return;
-            const blob = new Blob([model.buffer], { type: "application/sla" });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement("a");
-            a.href = url;
-            a.download = model.fileName.toLowerCase().endsWith(".stl") ? model.fileName : `${model.fileName}.stl`;
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            URL.revokeObjectURL(url);
-            showToast(`Downloading ${a.download}...`, "success");
-        }
-
-        downloadBtn.addEventListener("click", () => {
-            const current = modelsCache.find((m) => m.id === activeModelId);
-            if (current) triggerSTLDownload(current);
-        });
-
-        function escapeHTML(str) {
-            const div = document.createElement("div");
-            div.textContent = str;
-            return div.innerHTML;
-        }
-
-        async function refreshModelsList(selectId = null) {
-            modelsCache = await getAllModels();
-            if (modelsCache.length === 0) {
-                activeModelId = null;
-                downloadBtn.disabled = true;
-                document.getElementById("viewer-title").textContent = "Select a model to inspect";
-                document.getElementById("viewer-filename").textContent = "No file selected";
-                document.getElementById("meta-dimensions").textContent = "—";
-                document.getElementById("meta-size").textContent = "—";
-                document.getElementById("meta-triangles").textContent = "—";
-                document.getElementById("meta-date").textContent = "—";
-                document.getElementById("meta-notes").textContent = "No notes provided for this design.";
-                document.getElementById("viewer-placeholder").classList.remove("hidden");
-                if (currentMesh) {
-                    scene.remove(currentMesh);
-                    currentMesh = null;
-                }
-                renderSidebarList();
-                return;
-            }
-
-            const targetId = selectId || activeModelId || modelsCache[0].id;
-            const targetModel = modelsCache.find((m) => m.id === targetId) || modelsCache[0];
-            selectModel(targetModel);
-        }
-
-        // =========================================================================
-        // 6. INITIALIZATION ON WINDOW LOAD
-        // =========================================================================
-        window.onload = async function () {
-            initThreeViewer();
-            try {
-                await openDatabase();
-                const existing = await getAllModels();
-
-                // Seed a sample 20mm calibration cube on very first visit so teacher/student can test right away
-                if (existing.length === 0 && !localStorage.getItem("stl_portal_seeded")) {
-                    const sampleBuffer = createSampleCalibrationCubeBuffer();
-                    await saveModel({
-                        id: "sample-calibration-cube",
-                        fileName: "calibration_cube_20mm.stl",
-                        title: "20mm Calibration Cube (Sample)",
-                        studentName: "Akshit",
-                        notes: "Sample 20x20x20mm test cube pre-loaded so you can test the 3D preview and .STL download button.",
-                        size: sampleBuffer.byteLength,
-                        createdAt: Date.now(),
-                        buffer: sampleBuffer,
-                        isSample: true
-                    });
-                    localStorage.setItem("stl_portal_seeded", "true");
-                }
-
-                await refreshModelsList();
-            } catch (err) {
-                console.error("Database initialization failed:", err);
-                showToast("Browser storage error. Please ensure cookies/storage are enabled.", "error");
-            }
-        };
+        animate();
     </script>
 </body>
 </html>
