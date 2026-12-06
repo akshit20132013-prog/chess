@@ -1,10 +1,9 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>3D STL Model Viewer</title>
+    <title>3D STL Model Viewer - Akshit Mehndiratta</title>
     <style>
         body {
             margin: 0;
@@ -18,6 +17,58 @@
             height: 100vh;
             display: block;
         }
+        /* Password Overlay */
+        #password-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(18, 18, 18, 0.96);
+            backdrop-filter: blur(12px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 100;
+        }
+        .login-box {
+            background: rgba(35, 35, 35, 0.9);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            padding: 28px 32px;
+            border-radius: 14px;
+            text-align: center;
+            width: 90%;
+            max-width: 320px;
+            box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+        }
+        .login-box h2 {
+            margin: 0 0 8px 0;
+            font-size: 1.25rem;
+        }
+        .login-box p {
+            margin: 0 0 18px 0;
+            font-size: 0.85rem;
+            color: #aaaaaa;
+        }
+        .login-box input[type="password"] {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 10px 12px;
+            border-radius: 8px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            background: #1a1a1a;
+            color: #ffffff;
+            font-size: 0.95rem;
+            margin-bottom: 12px;
+            outline: none;
+        }
+        .login-box input[type="password"]:focus {
+            border-color: #2b7fff;
+        }
+        #error-msg {
+            color: #ff6b6b;
+            font-size: 0.8rem;
+            margin-top: 8px;
+            min-height: 1.1em;
+        }
+        /* Controls Panel */
         #controls {
             position: absolute;
             top: 20px;
@@ -61,19 +112,30 @@
             cursor: pointer;
             background: none;
         }
-        button {
+        button, .download-btn {
             background: #2b7fff;
             color: white;
             border: none;
-            padding: 8px 12px;
+            padding: 9px 12px;
             border-radius: 6px;
             font-size: 0.85rem;
             font-weight: 500;
             cursor: pointer;
             transition: background 0.2s;
+            text-align: center;
+            text-decoration: none;
+            display: block;
+            width: 100%;
+            box-sizing: border-box;
         }
-        button:hover {
+        button:hover, .download-btn:hover {
             background: #1a66db;
+        }
+        .download-btn {
+            background: #10b981;
+        }
+        .download-btn:hover {
+            background: #059669;
         }
         #loading {
             position: absolute;
@@ -85,11 +147,43 @@
             padding: 12px 24px;
             border-radius: 8px;
             pointer-events: none;
+            display: none;
+        }
+        /* Watermark Credit */
+        #credit {
+            position: absolute;
+            bottom: 16px;
+            right: 20px;
+            background: rgba(30, 30, 30, 0.75);
+            backdrop-filter: blur(6px);
+            padding: 6px 14px;
+            border-radius: 20px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            font-size: 0.8rem;
+            color: #cccccc;
+            z-index: 10;
+            letter-spacing: 0.3px;
+        }
+        #credit strong {
+            color: #ffffff;
+            font-weight: 600;
         }
     </style>
 </head>
 <body>
 
+    <!-- Password Gate -->
+    <div id="password-overlay">
+        <div class="login-box">
+            <h2>Protected 3D Model</h2>
+            <p>Enter password to view and download</p>
+            <input type="password" id="password-input" placeholder="Enter password..." autofocus>
+            <button id="unlock-btn">Unlock Model</button>
+            <div id="error-msg"></div>
+        </div>
+    </div>
+
+    <!-- Main Viewer UI -->
     <div id="controls">
         <h1>3D Model Viewer</h1>
         <p>Left Click: Rotate<br>Right Click: Pan<br>Scroll: Zoom</p>
@@ -107,11 +201,13 @@
                 <input type="checkbox" id="rotateToggle" checked>
             </label>
             <button id="resetBtn">Reset Camera</button>
+            <a id="downloadBtn" class="download-btn" href="#" download>Download .STL File</a>
         </div>
     </div>
 
     <div id="loading">Loading 3D Model...</div>
     <div id="canvas-container"></div>
+    <div id="credit">Made by <strong>Akshit Mehndiratta</strong></div>
 
     <!-- Import Three.js and Addons via CDN -->
     <script type="importmap">
@@ -133,131 +229,168 @@
         const STL_FILE_NAME = 'Akshit123.stl'; 
         // ==========================================
 
-        const container = document.getElementById('canvas-container');
+        const PASSWORD = 'akshit';
+
+        // Set up download button link
+        const downloadBtn = document.getElementById('downloadBtn');
+        downloadBtn.href = STL_FILE_NAME;
+        downloadBtn.setAttribute('download', STL_FILE_NAME);
+
+        // Password Verification Logic
+        const overlay = document.getElementById('password-overlay');
+        const passwordInput = document.getElementById('password-input');
+        const unlockBtn = document.getElementById('unlock-btn');
+        const errorMsg = document.getElementById('error-msg');
         const loadingText = document.getElementById('loading');
 
-        // Scene setup
-        const scene = new THREE.Scene();
-        scene.background = new THREE.Color(0x121212);
+        let modelInitialized = false;
 
-        // Grid helper for depth perception
-        const gridHelper = new THREE.GridHelper(200, 20, 0x333333, 0x222222);
-        scene.add(gridHelper);
-
-        // Camera setup
-        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 2000);
-        camera.position.set(0, 80, 150);
-
-        // Renderer setup
-        const renderer = new THREE.WebGLRenderer({ antialias: true });
-        renderer.setSize(window.innerWidth, window.innerHeight);
-        renderer.setPixelRatio(window.devicePixelRatio);
-        container.appendChild(renderer.domElement);
-
-        // OrbitControls
-        const controls = new OrbitControls(camera, renderer.domElement);
-        controls.enableDamping = true;
-        controls.dampingFactor = 0.05;
-        controls.autoRotate = true;
-        controls.autoRotateSpeed = 2.0;
-
-        // Lighting
-        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
-        scene.add(ambientLight);
-
-        const dirLight1 = new THREE.DirectionalLight(0xffffff, 1.2);
-        dirLight1.position.set(100, 200, 100);
-        scene.add(dirLight1);
-
-        const dirLight2 = new THREE.DirectionalLight(0xffffff, 0.5);
-        dirLight2.position.set(-100, -100, -100);
-        scene.add(dirLight2);
-
-        // Material
-        const material = new THREE.MeshStandardMaterial({
-            color: 0x3b82f6,
-            roughness: 0.4,
-            metalness: 0.2
-        });
-
-        let modelMesh = null;
-        let defaultCamPos = new THREE.Vector3(0, 80, 150);
-
-        // Load STL
-        const loader = new STLLoader();
-        loader.load(
-            STL_FILE_NAME,
-            function (geometry) {
-                loadingText.style.display = 'none';
-
-                // Center geometry and place on top of grid
-                geometry.computeBoundingBox();
-                const center = new THREE.Vector3();
-                geometry.boundingBox.getCenter(center);
-                geometry.translate(-center.x, -center.y, -center.z);
-
-                // Rotate if needed (STL files often use Z-up instead of Y-up)
-                geometry.rotateX(-Math.PI / 2);
-
-                // Recompute bounding box after rotation to sit on grid
-                geometry.computeBoundingBox();
-                const minY = geometry.boundingBox.min.y;
-                geometry.translate(0, -minY, 0);
-
-                modelMesh = new THREE.Mesh(geometry, material);
-                scene.add(modelMesh);
-
-                // Auto-fit camera to model size
-                const size = new THREE.Vector3();
-                geometry.boundingBox.getSize(size);
-                const maxDim = Math.max(size.x, size.y, size.z);
-                const fitDistance = maxDim * 1.8;
-
-                defaultCamPos.set(fitDistance * 0.7, fitDistance * 0.6, fitDistance);
-                camera.position.copy(defaultCamPos);
-                controls.target.set(0, size.y / 2, 0);
-                controls.update();
-            },
-            undefined,
-            function (error) {
-                console.error(error);
-                loadingText.innerText = `Error: Could not load "${STL_FILE_NAME}". Make sure you run this on a local server or web host.`;
-                loadingText.style.color = '#ff6b6b';
+        function checkPassword() {
+            if (passwordInput.value === PASSWORD) {
+                overlay.style.display = 'none';
+                if (!modelInitialized) {
+                    modelInitialized = true;
+                    initViewer();
+                }
+            } else {
+                errorMsg.innerText = 'Incorrect password. Try again.';
+                passwordInput.value = '';
+                passwordInput.focus();
             }
-        );
-
-        // UI Event Listeners
-        document.getElementById('colorPicker').addEventListener('input', (e) => {
-            material.color.set(e.target.value);
-        });
-
-        document.getElementById('wireframeToggle').addEventListener('change', (e) => {
-            material.wireframe = e.target.checked;
-        });
-
-        document.getElementById('rotateToggle').addEventListener('change', (e) => {
-            controls.autoRotate = e.target.checked;
-        });
-
-        document.getElementById('resetBtn').addEventListener('click', () => {
-            camera.position.copy(defaultCamPos);
-            controls.update();
-        });
-
-        // Handle Window Resize
-        window.addEventListener('resize', () => {
-            camera.aspect = window.innerWidth / window.innerHeight;
-            camera.updateProjectionMatrix();
-            renderer.setSize(window.innerWidth, window.innerHeight);
-        });
-
-        // Animation Loop
-        function animate() {
-            requestAnimationFrame(animate);
-            controls.update();
-            renderer.render(scene, camera);
         }
-        animate();
+
+        unlockBtn.addEventListener('click', checkPassword);
+        passwordInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') checkPassword();
+        });
+
+        function initViewer() {
+            loadingText.style.display = 'block';
+            const container = document.getElementById('canvas-container');
+
+            // Scene setup
+            const scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x121212);
+
+            // Grid helper
+            const gridHelper = new THREE.GridHelper(200, 20, 0x333333, 0x222222);
+            scene.add(gridHelper);
+
+            // Camera setup
+            const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 2000);
+            camera.position.set(0, 80, 150);
+
+            // Renderer setup
+            const renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            container.appendChild(renderer.domElement);
+
+            // OrbitControls
+            const controls = new OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.autoRotate = true;
+            controls.autoRotateSpeed = 2.0;
+
+            // Lighting
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+            scene.add(ambientLight);
+
+            const dirLight1 = new THREE.DirectionalLight(0xffffff, 1.2);
+            dirLight1.position.set(100, 200, 100);
+            scene.add(dirLight1);
+
+            const dirLight2 = new THREE.DirectionalLight(0xffffff, 0.5);
+            dirLight2.position.set(-100, -100, -100);
+            scene.add(dirLight2);
+
+            // Material
+            const material = new THREE.MeshStandardMaterial({
+                color: 0x3b82f6,
+                roughness: 0.4,
+                metalness: 0.2
+            });
+
+            let modelMesh = null;
+            let defaultCamPos = new THREE.Vector3(0, 80, 150);
+
+            // Load STL
+            const loader = new STLLoader();
+            loader.load(
+                STL_FILE_NAME,
+                function (geometry) {
+                    loadingText.style.display = 'none';
+
+                    // Center geometry
+                    geometry.computeBoundingBox();
+                    const center = new THREE.Vector3();
+                    geometry.boundingBox.getCenter(center);
+                    geometry.translate(-center.x, -center.y, -center.z);
+
+                    // Rotate from Z-up to Y-up
+                    geometry.rotateX(-Math.PI / 2);
+
+                    // Place on grid
+                    geometry.computeBoundingBox();
+                    const minY = geometry.boundingBox.min.y;
+                    geometry.translate(0, -minY, 0);
+
+                    modelMesh = new THREE.Mesh(geometry, material);
+                    scene.add(modelMesh);
+
+                    // Auto-fit camera
+                    const size = new THREE.Vector3();
+                    geometry.boundingBox.getSize(size);
+                    const maxDim = Math.max(size.x, size.y, size.z);
+                    const fitDistance = maxDim * 1.8;
+
+                    defaultCamPos.set(fitDistance * 0.7, fitDistance * 0.6, fitDistance);
+                    camera.position.copy(defaultCamPos);
+                    controls.target.set(0, size.y / 2, 0);
+                    controls.update();
+                },
+                undefined,
+                function (error) {
+                    console.error(error);
+                    loadingText.innerText = `Error: Could not load "${STL_FILE_NAME}". Make sure you run this on a local server or web host.`;
+                    loadingText.style.color = '#ff6b6b';
+                }
+            );
+
+            // UI Event Listeners
+            document.getElementById('colorPicker').addEventListener('input', (e) => {
+                material.color.set(e.target.value);
+            });
+
+            document.getElementById('wireframeToggle').addEventListener('change', (e) => {
+                material.wireframe = e.target.checked;
+            });
+
+            document.getElementById('rotateToggle').addEventListener('change', (e) => {
+                controls.autoRotate = e.target.checked;
+            });
+
+            document.getElementById('resetBtn').addEventListener('click', () => {
+                camera.position.copy(defaultCamPos);
+                controls.update();
+            });
+
+            // Handle Window Resize
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+
+            // Animation Loop
+            function animate() {
+                requestAnimationFrame(animate);
+                controls.update();
+                renderer.render(scene, camera);
+            }
+            animate();
+        }
     </script>
 </body>
 </html>
